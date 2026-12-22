@@ -73,6 +73,10 @@ namespace SylphyHorn.Services
 			return !(key1 == key2);
 		}
 
+		internal bool HasModifier(VirtualKey modifier) => GetModifiers(this).Contains(modifier);
+
+		internal bool HasModifiers => GetModifiers(this).Any();
+
 		private static IEnumerable<VirtualKey> GetModifiers(ShortcutKey shortcutKey)
 		{
 			return shortcutKey.ModifiersInternal

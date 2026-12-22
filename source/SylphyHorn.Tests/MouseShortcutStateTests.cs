@@ -169,9 +169,6 @@ namespace SylphyHorn.Tests
 			var wheelHandled = false;
 			Assert.True(state.TryProcessWheel(Stroke.WheelDown, (Keys)Stroke.WheelDown, (_, __) => true, ref wheelHandled));
 			Assert.True(wheelHandled);
-			var upHandled = false;
-			Assert.True(state.TryProcessButtonUp(Keys.LButton, (_, __) => true, ref upHandled));
-			Assert.True(upHandled);
 		}
 
 		[Theory]
@@ -198,8 +195,6 @@ namespace SylphyHorn.Tests
 		[Theory]
 		[InlineData(MouseTransition.Down, false)]
 		[InlineData(MouseTransition.Down, true)]
-		[InlineData(MouseTransition.Up, false)]
-		[InlineData(MouseTransition.Up, true)]
 		[InlineData(MouseTransition.Wheel, false)]
 		[InlineData(MouseTransition.Wheel, true)]
 		public void PublicationResultIsWrittenThroughCallerHandledStorage(MouseTransition transition, bool publishedHandled)
@@ -212,6 +207,51 @@ namespace SylphyHorn.Tests
 
 			Assert.True(processed);
 			Assert.Equal(publishedHandled, handled);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ButtonUpIsSuppressedExactlyWhenItsDownWasSuppressed(bool downSuppressed, bool upPublishedHandled)
+		{
+			var state = new MouseShortcutState();
+			var handled = false;
+			state.TryProcessButtonDown(Keys.LButton, (_, __) => downSuppressed, ref handled);
+			handled = !downSuppressed;
+
+			Assert.True(state.TryProcessButtonUp(Keys.LButton, (_, __) => upPublishedHandled, ref handled));
+
+			Assert.Equal(downSuppressed, handled);
+		}
+
+		[Fact]
+		public void DeliveredDownReplacesAnEarlierSuppressedDownWhoseUpWasLost()
+		{
+			var state = new MouseShortcutState();
+			var handled = false;
+			state.TryProcessButtonDown(Keys.LButton, (_, __) => true, ref handled);
+			state.TryProcessButtonDown(Keys.LButton, (_, __) => false, ref handled);
+
+			handled = true;
+			state.TryProcessButtonUp(Keys.LButton, (_, __) => true, ref handled);
+
+			Assert.False(handled);
+		}
+
+		[Fact]
+		public void ClearForgetsSuppressedDowns()
+		{
+			var state = new MouseShortcutState();
+			var handled = false;
+			state.TryProcessButtonDown(Keys.LButton, (_, __) => true, ref handled);
+			state.Clear();
+
+			handled = true;
+			state.TryProcessButtonUp(Keys.LButton, (_, __) => true, ref handled);
+
+			Assert.False(handled);
 		}
 
 		[Theory]
@@ -285,6 +325,43 @@ namespace SylphyHorn.Tests
 
 			Assert.DoesNotContain((Keys)Stroke.WheelUp, liveCollection);
 		}
+
+		[Theory]
+		[InlineData(Keys.LButton, Keys.RButton, true)]
+		[InlineData(Keys.LButton, Keys.RButton, false)]
+		[InlineData(Keys.RButton, Keys.LButton, true)]
+		[InlineData(Keys.RButton, Keys.LButton, false)]
+		public void MirroredShortcutsSuppressOnlyTheButtonWhoseDownWasSuppressed(Keys held, Keys trigger, bool releaseHeldFirst)
+		{
+			var shortcuts = new[]
+			{
+				new ShortcutKey(Keys.LButton, Keys.RButton),
+				new ShortcutKey(Keys.RButton, Keys.LButton),
+			};
+			bool Publish(Keys key, ICollection<Keys> modifiers) => shortcuts.Contains(new ShortcutKey(key, modifiers));
+			var state = new MouseShortcutState();
+
+			Assert.False(Process(state.TryProcessButtonDown, held));
+			Assert.True(Process(state.TryProcessButtonDown, trigger));
+
+			var first = releaseHeldFirst ? held : trigger;
+			var last = releaseHeldFirst ? trigger : held;
+			Assert.Equal(first == trigger, Process(state.TryProcessButtonUp, first));
+			Assert.Equal(last == trigger, Process(state.TryProcessButtonUp, last));
+
+			// The next plain click must pass through completely.
+			Assert.False(Process(state.TryProcessButtonDown, trigger));
+			Assert.False(Process(state.TryProcessButtonUp, trigger));
+
+			bool Process(ButtonTransition transition, Keys key)
+			{
+				var handled = false;
+				Assert.True(transition(key, Publish, ref handled));
+				return handled;
+			}
+		}
+
+		private delegate bool ButtonTransition(Keys key, Func<Keys, ICollection<Keys>, bool> publish, ref bool handled);
 
 		private static bool ProcessDown(MouseShortcutState state, Keys keyCode, out Keys[] modifiers)
 		{

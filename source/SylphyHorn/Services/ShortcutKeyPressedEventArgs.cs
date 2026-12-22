@@ -10,6 +10,11 @@ namespace SylphyHorn.Services
 
 		public bool Handled { get; set; }
 
+		/// <summary>
+		/// Gets or sets whether to withhold this button until it is known not to start a shortcut.
+		/// </summary>
+		internal bool DeferRequested { get; set; }
+
 		public ShortcutKeyPressedEventArgs(ShortcutKey shortcutKey)
 		{
 			this.ShortcutKey = shortcutKey;

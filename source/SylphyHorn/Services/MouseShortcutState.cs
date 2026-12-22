@@ -8,6 +8,7 @@ namespace SylphyHorn.Services
 	internal sealed class MouseShortcutState
 	{
 		private readonly HashSet<Keys> _pressedButtons = new HashSet<Keys>();
+		private readonly HashSet<Keys> _suppressedButtons = new HashSet<Keys>();
 
 		internal bool TryProcessButtonDown(
 			Keys keyCode,
@@ -21,6 +22,15 @@ namespace SylphyHorn.Services
 
 			handled = publish(keyCode, this._pressedButtons);
 			this._pressedButtons.Add(keyCode);
+			if (handled)
+			{
+				this._suppressedButtons.Add(keyCode);
+			}
+			else
+			{
+				this._suppressedButtons.Remove(keyCode);
+			}
+
 			return true;
 		}
 
@@ -35,7 +45,12 @@ namespace SylphyHorn.Services
 			}
 
 			this._pressedButtons.Remove(keyCode);
-			handled = publish(keyCode, this._pressedButtons);
+			var downWasSuppressed = this._suppressedButtons.Remove(keyCode);
+			publish(keyCode, this._pressedButtons);
+
+			// Suppress the up only when its down was suppressed. Matching the remaining buttons
+			// instead can swallow the up of a delivered down and leave the button logically pressed.
+			handled = downWasSuppressed;
 
 			if (this._pressedButtons.Count > 0)
 			{
@@ -63,9 +78,18 @@ namespace SylphyHorn.Services
 			return true;
 		}
 
+		/// <summary>
+		/// Lets the up of a button pass because its withheld down has been delivered after all.
+		/// </summary>
+		internal void MarkDelivered(Keys keyCode)
+		{
+			this._suppressedButtons.Remove(keyCode);
+		}
+
 		internal void Clear()
 		{
 			this._pressedButtons.Clear();
+			this._suppressedButtons.Clear();
 		}
 
 		private static bool IsButton(Keys keyCode)

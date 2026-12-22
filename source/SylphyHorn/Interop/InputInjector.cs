@@ -14,7 +14,17 @@ namespace SylphyHorn.Interop
 		public const ushort VK_LWIN = 0x5B;
 		public const ushort VK_RWIN = 0x5C;
 
+		/// <summary>
+		/// Marks mouse input replayed by this application so that its own hook ignores it.
+		/// </summary>
+		internal static readonly IntPtr ReplayedInput = new IntPtr(0x53485052);
+
+		private const uint INPUT_MOUSE = 0;
 		private const uint INPUT_KEYBOARD = 1;
+		private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+		private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+		private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+		private const uint MOUSEEVENTF_RIGHTUP = 0x0010;
 		private const uint KEYEVENTF_KEYUP = 0x0002;
 
 		private static readonly ushort[] ModifierKeys =
@@ -55,6 +65,36 @@ namespace SylphyHorn.Interop
 			throw new Win32Exception(
 				Marshal.GetLastWin32Error(),
 				$"SendInput inserted {sent} of {inputArray.Length} keyboard events.");
+		}
+
+		/// <summary>
+		/// Replays a logical right button down, and its up when requested. Called from the mouse hook,
+		/// so a failure is not thrown.
+		/// </summary>
+		internal static bool SendRightButton(bool up)
+		{
+			// SendInput takes physical buttons, while the hook reports logical ones.
+			var swapped = System.Windows.Forms.SystemInformation.MouseButtonsSwapped;
+			var inputs = new List<INPUT> { CreateMouseInput(swapped ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_RIGHTDOWN) };
+			if (up) inputs.Add(CreateMouseInput(swapped ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_RIGHTUP));
+
+			return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT))) == inputs.Count;
+		}
+
+		private static INPUT CreateMouseInput(uint flags)
+		{
+			return new INPUT
+			{
+				Type = INPUT_MOUSE,
+				Union = new INPUTUNION
+				{
+					Mouse = new MOUSEINPUT
+					{
+						Flags = flags,
+						ExtraInfo = new UIntPtr((uint)ReplayedInput.ToInt32()),
+					},
+				},
+			};
 		}
 
 		private static INPUT CreateKeyboardInput(ushort virtualKey, bool keyUp)
