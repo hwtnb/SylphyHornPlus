@@ -234,6 +234,14 @@ namespace SylphyHorn.Services
 		private void MouseHookOnPressed(object sender, ShortcutKeyPressedEventArgs args)
 		{
 			HookOnPressed(sender, this._mouseHookActions, args);
+
+			if (!args.Handled
+				&& args.ShortcutKey.Key == Keys.RButton
+				&& !args.ShortcutKey.HasModifiers)
+			{
+				args.DeferRequested = this._mouseHookActions.Any(
+					x => x.GetShortcutKey().HasModifier(Keys.RButton) && x.CanExecute());
+			}
 		}
 
 		private void MouseHookOnUp(object sender, ShortcutKeyPressedEventArgs args)

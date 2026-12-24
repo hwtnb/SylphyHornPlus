@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Windows.Forms;
+using System.Windows.Threading;
+using SylphyHorn.Interop;
 using SylphyHorn.Services.Mouse;
 
 namespace SylphyHorn.Services
@@ -13,9 +15,7 @@ namespace SylphyHorn.Services
 	public class ShortcutKeyDetector : IDisposable
 	{
 		private readonly HashSet<Keys> _pressedModifiers = new HashSet<Keys>();
-		private readonly MouseShortcutState _mouseState = new MouseShortcutState();
-		private readonly Func<Keys, ICollection<Keys>, bool> _publishButtonPressed;
-		private readonly Func<Keys, ICollection<Keys>, bool> _publishButtonUp;
+		private readonly MouseShortcutInput _mouseInput;
 		private readonly KeyboardInterceptor _keyInterceptor = new KeyboardInterceptor();
 		private readonly MouseInterceptor _mouseInterceptor = new MouseInterceptor();
 
@@ -33,10 +33,16 @@ namespace SylphyHorn.Services
 
 		public ShortcutKeyDetector()
 		{
-			this._publishButtonPressed = this.PublishButtonPressed;
-			this._publishButtonUp = this.PublishButtonUp;
+			// The hooks are called on the thread that starts them, which is the one creating this detector.
+			var dispatcher = Dispatcher.CurrentDispatcher;
+			this._mouseInput = new MouseShortcutInput(
+				this.PublishButtonPressed,
+				this.PublishButtonUp,
+				replay => InputInjector.SendRightButton(up: replay == RightButtonReplay.Click),
+				action => dispatcher.BeginInvoke(DispatcherPriority.Send, action));
 			this._keyInterceptor.KeyDown += this.InterceptorOnKeyDown;
 			this._keyInterceptor.KeyUp += this.InterceptorOnKeyUp;
+			this._mouseInterceptor.MouseMove += this.InterceptorOnMouseMove;
 			this._mouseInterceptor.MouseDown += this.InterceptorOnMouseDown;
 			this._mouseInterceptor.MouseUp += this.InterceptorOnMouseUp;
 			this._mouseInterceptor.WheelDown += this.InterceptorOnMouseWheel;
@@ -88,7 +94,7 @@ namespace SylphyHorn.Services
 		{
 			this._suspended = true;
 			this._pressedModifiers.Clear();
-			this._mouseState.Clear();
+			this._mouseInput.Clear();
 		}
 
 		private void InterceptorOnKeyDown(object sender, KeyEventArgs args)
@@ -129,45 +135,42 @@ namespace SylphyHorn.Services
 		{
 			if (this._suspended) return;
 
-			this._mouseState.TryProcessButtonDown(
-				state.KeyCode,
-				this._publishButtonPressed,
-				ref state.Handled);
+			this._mouseInput.ProcessButtonDown(state.KeyCode, state.X, state.Y, ref state.Handled);
+		}
+
+		private void InterceptorOnMouseMove(int x, int y)
+		{
+			if (this._suspended) return;
+
+			this._mouseInput.ProcessMove(x, y);
 		}
 
 		private void InterceptorOnMouseUp(ref MouseState state)
 		{
 			if (this._suspended) return;
 
-			this._mouseState.TryProcessButtonUp(
-				state.KeyCode,
-				this._publishButtonUp,
-				ref state.Handled);
+			this._mouseInput.ProcessButtonUp(state.KeyCode, ref state.Handled);
 		}
 
 		private void InterceptorOnMouseWheel(ref MouseState state)
 		{
 			if (this._suspended) return;
 
-			this._mouseState.TryProcessWheel(
-				state.Stroke,
-				state.KeyCode,
-				this._publishButtonPressed,
-				ref state.Handled);
+			this._mouseInput.ProcessWheel(state.Stroke, state.KeyCode, ref state.Handled);
 		}
 
-		private bool PublishButtonPressed(Keys keyCode, ICollection<Keys> modifiers)
+		private ShortcutKeyPressedEventArgs PublishButtonPressed(Keys keyCode, ICollection<Keys> modifiers)
 		{
 			var pressedEventArgs = new ShortcutKeyPressedEventArgs(keyCode, modifiers);
 			this.ButtonPressed?.Invoke(this, pressedEventArgs);
-			return pressedEventArgs.Handled;
+			return pressedEventArgs;
 		}
 
-		private bool PublishButtonUp(Keys keyCode, ICollection<Keys> modifiers)
+		private ShortcutKeyPressedEventArgs PublishButtonUp(Keys keyCode, ICollection<Keys> modifiers)
 		{
 			var pressedEventArgs = new ShortcutKeyPressedEventArgs(keyCode, modifiers);
 			this.ButtonUp?.Invoke(this, pressedEventArgs);
-			return pressedEventArgs.Handled;
+			return pressedEventArgs;
 		}
 
 		public void Dispose()
@@ -207,7 +210,7 @@ namespace SylphyHorn.Services
 			this._started = false;
 			this._suspended = true;
 			this._pressedModifiers.Clear();
-			this._mouseState.Clear();
+			this._mouseInput.Clear();
 			this._disposed = true;
 		}
 	}

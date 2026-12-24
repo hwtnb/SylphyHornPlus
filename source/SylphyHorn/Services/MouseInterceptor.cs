@@ -13,7 +13,7 @@ namespace SylphyHorn.Services.Mouse
 	/// </summary>
 	public class MouseInterceptor : IMouseInterceptor, IDisposable
 	{
-		//public event HookHandler MouseMove;
+		internal event Action<int, int> MouseMove;
 		public event HookHandler MouseDown;
 		public event HookHandler MouseUp;
 		public event HookHandler WheelDown;
@@ -204,10 +204,16 @@ namespace SylphyHorn.Services.Mouse
 		{
 			if (nCode >= 0 && this._lowLevelHookEvent != null && !IsSuspended)
 			{
+				if (s.dwExtraInfo == InputInjector.ReplayedInput)
+				{
+					return NativeMethods.CallNextHookEx(this._handle, nCode, msg, ref s);
+				}
+
 				var stroke = MouseInputClassifier.Classify(msg, s.mouseData);
 				// Skip unused events
 				if (stroke == Stroke.Move || stroke == Stroke.Unknown)
 				{
+					if (stroke == Stroke.Move) this.MouseMove?.Invoke(s.pt.X, s.pt.Y);
 					return NativeMethods.CallNextHookEx(this._handle, nCode, msg, ref s);
 				}
 				this._state.Stroke = stroke;
