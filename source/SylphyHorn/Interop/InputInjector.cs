@@ -68,8 +68,8 @@ namespace SylphyHorn.Interop
 		}
 
 		/// <summary>
-		/// Replays a logical right button down, and its up when requested. Called from the mouse hook,
-		/// so a failure is not thrown.
+		/// Replays a logical right button down, and its up when requested. Must not be called from inside
+		/// a hook callback, where SendInput can block for good. A failure is not thrown.
 		/// </summary>
 		internal static bool SendRightButton(bool up)
 		{

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Windows.Forms;
+using System.Windows.Threading;
 using SylphyHorn.Interop;
 using SylphyHorn.Services.Mouse;
 
@@ -32,10 +33,13 @@ namespace SylphyHorn.Services
 
 		public ShortcutKeyDetector()
 		{
+			// The hooks are called on the thread that starts them, which is the one creating this detector.
+			var dispatcher = Dispatcher.CurrentDispatcher;
 			this._mouseInput = new MouseShortcutInput(
 				this.PublishButtonPressed,
 				this.PublishButtonUp,
-				replay => InputInjector.SendRightButton(up: replay == RightButtonReplay.Click));
+				replay => InputInjector.SendRightButton(up: replay == RightButtonReplay.Click),
+				action => dispatcher.BeginInvoke(DispatcherPriority.Send, action));
 			this._keyInterceptor.KeyDown += this.InterceptorOnKeyDown;
 			this._keyInterceptor.KeyUp += this.InterceptorOnKeyUp;
 			this._mouseInterceptor.MouseMove += this.InterceptorOnMouseMove;

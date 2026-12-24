@@ -123,17 +123,83 @@ namespace SylphyHorn.Tests
 			}
 		}
 
+		[Fact]
+		public void ReleaseBeforeThePostedDownRunsBecomesASingleClick()
+		{
+			using (var mouse = new Mouse(SwitchLeft, SwitchRight) { HoldPosted = true })
+			{
+				mouse.Down(Keys.RButton);
+				mouse.Move(100, 0);
+				Assert.True(mouse.Up(Keys.RButton));
+				Assert.Empty(mouse.Replays);
+				mouse.RunPosted();
+				Assert.Equal(new[] { RightButtonReplay.Click }, mouse.Replays);
+			}
+		}
+
+		[Fact]
+		public void ShortcutBeforeThePostedDownRunsCancelsIt()
+		{
+			using (var mouse = new Mouse(SwitchLeft, SwitchRight) { HoldPosted = true })
+			{
+				mouse.Down(Keys.RButton);
+				mouse.Move(100, 0);
+				Assert.True(mouse.Down(Keys.LButton));
+				mouse.RunPosted();
+				Assert.True(mouse.Up(Keys.LButton));
+				Assert.True(mouse.Up(Keys.RButton));
+				mouse.RunPosted();
+				Assert.Empty(mouse.Replays);
+			}
+		}
+
+		[Fact]
+		public void StalePostedDownDoesNotDeliverTheNextPress()
+		{
+			using (var mouse = new Mouse(SwitchLeft, SwitchRight) { HoldPosted = true })
+			{
+				mouse.Down(Keys.RButton);
+				mouse.Move(100, 0);
+				mouse.Up(Keys.RButton);
+				mouse.Down(Keys.RButton);
+				mouse.Move(100, 0);
+				mouse.RunPosted();
+				Assert.Equal(new[] { RightButtonReplay.Click, RightButtonReplay.Down }, mouse.Replays);
+				Assert.False(mouse.Up(Keys.RButton));
+			}
+		}
+
+		[Fact]
+		public void ClearDeliversAPostedDownOnlyOnce()
+		{
+			using (var mouse = new Mouse(SwitchLeft, SwitchRight) { HoldPosted = true })
+			{
+				mouse.Down(Keys.RButton);
+				mouse.Move(100, 0);
+				mouse.Clear();
+				mouse.RunPosted();
+				Assert.Equal(new[] { RightButtonReplay.Down }, mouse.Replays);
+			}
+		}
+
 		private sealed class Mouse : HookService.IHookDetector
 		{
 			private readonly MouseShortcutInput _input;
 			private readonly HookService _service;
+			private readonly Queue<Action> _posted = new Queue<Action>();
+			private bool _inHook;
 
 			internal Mouse(params ShortcutKey[] shortcuts)
 			{
 				this._input = new MouseShortcutInput(
 					(key, modifiers) => this.Publish(this.ButtonPressed, key, modifiers),
 					(key, modifiers) => this.Publish(this.ButtonUp, key, modifiers),
-					this.Replays.Add);
+					replay =>
+					{
+						Assert.False(this._inHook, "SendInput must not run inside the mouse hook.");
+						this.Replays.Add(replay);
+					},
+					this._posted.Enqueue);
 				this._service = new HookService(this);
 				foreach (var shortcut in shortcuts)
 				{
@@ -148,28 +214,54 @@ namespace SylphyHorn.Tests
 
 			internal List<RightButtonReplay> Replays { get; } = new List<RightButtonReplay>();
 
+			/// <summary>
+			/// Gets or sets whether posted replays wait for <see cref="RunPosted"/>, as when the next
+			/// input arrives before the dispatcher runs them.
+			/// </summary>
+			internal bool HoldPosted { get; set; }
+
+			internal void RunPosted()
+			{
+				while (this._posted.Count > 0) this._posted.Dequeue()();
+			}
+
+			private void InHook(Action action)
+			{
+				this._inHook = true;
+				try
+				{
+					action();
+				}
+				finally
+				{
+					this._inHook = false;
+				}
+
+				if (!this.HoldPosted) this.RunPosted();
+			}
+
 			internal bool Down(Keys key)
 			{
 				var handled = false;
-				this._input.ProcessButtonDown(key, 0, 0, ref handled);
+				this.InHook(() => this._input.ProcessButtonDown(key, 0, 0, ref handled));
 				return handled;
 			}
 
 			internal bool Up(Keys key)
 			{
 				var handled = false;
-				this._input.ProcessButtonUp(key, ref handled);
+				this.InHook(() => this._input.ProcessButtonUp(key, ref handled));
 				return handled;
 			}
 
 			internal bool Wheel(Stroke stroke)
 			{
 				var handled = false;
-				this._input.ProcessWheel(stroke, (Keys)stroke, ref handled);
+				this.InHook(() => this._input.ProcessWheel(stroke, (Keys)stroke, ref handled));
 				return handled;
 			}
 
-			internal void Move(int x, int y) => this._input.ProcessMove(x, y);
+			internal void Move(int x, int y) => this.InHook(() => this._input.ProcessMove(x, y));
 
 			internal void Clear() => this._input.Clear();
 
