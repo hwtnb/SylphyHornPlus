@@ -14,6 +14,9 @@ namespace SylphyHorn.Interop
 		public const ushort VK_LWIN = 0x5B;
 		public const ushort VK_RWIN = 0x5C;
 
+		// Unassigned in the virtual-key table, so pressing it has no effect of its own.
+		public const ushort VK_WIN_KEY_MASK = 0xE8;
+
 		private const uint INPUT_KEYBOARD = 1;
 		private const uint KEYEVENTF_KEYUP = 0x0002;
 
@@ -48,6 +51,24 @@ namespace SylphyHorn.Interop
 				inputs.Add(CreateKeyboardInput(chord[i], keyUp: true));
 			}
 
+			Send(inputs);
+		}
+
+		/// <summary>
+		/// Presses and releases the mask key. Sent while a Windows key is held, it stops the
+		/// shell from treating that Windows key as pressed alone.
+		/// </summary>
+		public static void SendWinKeyMask()
+		{
+			Send(new List<INPUT>(2)
+			{
+				CreateKeyboardInput(VK_WIN_KEY_MASK, keyUp: false),
+				CreateKeyboardInput(VK_WIN_KEY_MASK, keyUp: true),
+			});
+		}
+
+		private static void Send(List<INPUT> inputs)
+		{
 			var inputArray = inputs.ToArray();
 			var sent = SendInput((uint)inputArray.Length, inputArray, Marshal.SizeOf(typeof(INPUT)));
 			if (sent == (uint)inputArray.Length) return;
